@@ -533,6 +533,129 @@
   function safeFindLaw(query) { return _consent().then(function () { return maybeAnonymize(String(query || '')); }).then(function (t) { return findLaw(t); }); }
   function safeFindByProvision(number, year, paragraph) { return _consent().then(function () { return findByProvision(number, year, paragraph); }); }
 
+  // ── Znění § k datu (oficiální e-Sbírka přes backend LexisLocal) ────────────
+  // Na rozdíl od rešerše (LawGPT, mlčenlivost): VEŘEJNÝ úřední text a dotaz nese
+  // jen odkaz na předpis (č./rok/§/datum) — žádná klientská data, tedy bez opt-in.
+  function _llConn() {
+    try {
+      return (window.lexisUI && typeof window.lexisUI.getLexisLocalConnection === 'function')
+        ? window.lexisUI.getLexisLocalConnection() : null;
+    } catch (e) { return null; }
+  }
+  function _isoToday() { try { return new Date().toISOString().slice(0, 10); } catch (e) { return ''; } }
+
+  function fetchZneniKDatu(law, paragraph, datum) {
+    var conn = _llConn();
+    if (!conn || !conn.baseUrl) {
+      return Promise.reject(new Error('Není spárováno s LexisLocal — připoj server v Nastavení.'));
+    }
+    var headers = Object.assign({ Accept: 'application/json' }, conn.headers || {});
+    var qs = 'law=' + encodeURIComponent(law) + '&paragraph=' + encodeURIComponent(paragraph)
+      + (datum ? '&datum=' + encodeURIComponent(datum) : '');
+    return fetch(conn.baseUrl + '/api/esbirka/provision?' + qs, { headers: headers }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (!res.ok || !body || body.success === false) {
+          throw new Error((body && body.error) || ('e-Sbírka: HTTP ' + (res && res.status)));
+        }
+        return body;
+      });
+    });
+  }
+
+  function showZneni(z) {
+    closeResults();
+    var overlay = document.createElement('div');
+    overlay.id = 'lexis-research-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-label', 'Znění paragrafu k datu');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:21050;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(3px);';
+
+    var panel = document.createElement('div');
+    panel.style.cssText = 'background:var(--surface,#fbf8f2);color:var(--ink,#2b2926);width:min(760px,94vw);max-height:86vh;border:1px solid var(--border,#e5ddce);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,0.3);display:flex;flex-direction:column;overflow:hidden;';
+
+    var head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border,#e5ddce);background:var(--surface-2,#faf8f5);';
+    head.innerHTML = '<span style="font-weight:700;font-size:13px;color:var(--ink)">Znění paragrafu k datu</span>' + cloudBadge('e-Sbírka');
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Zavřít');
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'background:none;border:none;font-size:18px;color:var(--text-muted,#77716a);cursor:pointer;line-height:1;padding:2px 6px;margin-left:6px;';
+    head.appendChild(closeBtn);
+
+    var body = document.createElement('div');
+    body.style.cssText = 'padding:14px 18px;overflow-y:auto;';
+
+    var okno = esc(z.zneniOd || '') + (z.zneniDo ? ' – ' + esc(z.zneniDo) : '');
+    var nadpis = z.nadpis ? ' — ' + esc(z.nadpis) : '';
+    var textHtml = esc(z.text || '').replace(/\n/g, '<br>');
+    var novely = (z.novely && z.novely.length)
+      ? '<div style="margin-top:12px;font-size:12px;color:var(--accent-text,#8a5320)">Toto znění ovlivnily novely: <b>' + z.novely.map(esc).join('</b>, <b>') + '</b></div>'
+      : '';
+
+    var html = ''
+      + '<div style="font-weight:700;font-size:14px;color:var(--ink);line-height:1.4">§ ' + esc(z.paragraph || '') + nadpis + '</div>'
+      + '<div style="font-size:12px;color:var(--text-muted,#77716a);margin-top:2px">' + esc(z.citace || '') + '</div>'
+      + (z.struktura ? '<div style="font-size:11.5px;color:var(--text-muted,#77716a);margin-top:4px">' + esc(z.struktura) + '</div>' : '')
+      + '<div style="font-size:12px;color:var(--text-2,#4a4640);margin-top:8px;padding:6px 10px;background:var(--surface-2,#faf8f5);border:1px solid var(--border,#e5ddce);border-radius:8px">'
+      + 'Znění účinné: <b>' + okno + '</b> &nbsp;•&nbsp; dotaz ke dni <b>' + esc(z.datum || '') + '</b></div>'
+      + '<div style="font-size:13.5px;color:var(--ink);margin-top:12px;line-height:1.6;white-space:normal">' + textHtml + '</div>'
+      + novely
+      + (z.odkaz ? '<div style="margin-top:14px"><a href="#" data-url="' + esc(z.odkaz) + '" class="lexis-zneni-link" '
+          + 'style="font-size:12.5px;color:var(--accent-text,#8a5320);text-decoration:underline;cursor:pointer">Otevřít v e-Sbírce (oficiální zdroj) →</a></div>' : '')
+      + '<p style="margin:14px 0 0;color:var(--text-muted,#77716a);font-size:11.5px">Úřední text e-Sbírky. Před citací v podání vždy ověřte v primárním zdroji.</p>';
+    body.innerHTML = html;
+
+    panel.appendChild(head);
+    panel.appendChild(body);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+
+    body.querySelectorAll('.lexis-zneni-link').forEach(function (a) {
+      a.addEventListener('click', function (ev) { ev.preventDefault(); openUrl(a.getAttribute('data-url')); });
+    });
+    function onKey(e) { if (e.key === 'Escape') closeResults(); }
+    closeBtn.addEventListener('click', closeResults);
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) closeResults(); });
+    document.addEventListener('keydown', onKey);
+    overlay._onKey = onKey;
+    closeBtn.focus();
+  }
+
+  // Z výběru rozpozná ustanovení, doptá se na datum a zobrazí znění § z e-Sbírky.
+  function uiZneniKDatu() {
+    var LL = (typeof window !== 'undefined') ? window.LexisLegalLinker : null;
+    var sel = getSelectionText();
+    function parse(t) { return (LL && typeof LL.parseProvision === 'function' && t) ? LL.parseProvision(t) : null; }
+    function proceed(prov) {
+      if (!prov || !prov.number || !prov.year || !prov.paragraph) {
+        alertMsg('Nepodařilo se rozpoznat ustanovení. Zadej ho ve tvaru <b>§ 580 z. č. 89/2012 Sb.</b>');
+        return;
+      }
+      var law = prov.number + '/' + prov.year;
+      promptMsg('Znění § ' + esc(prov.paragraph) + ' z. č. ' + esc(law) + ' Sb. ke dni (RRRR-MM-DD):', _isoToday()).then(function (datum) {
+        datum = (datum || '').trim();
+        if (!datum) return;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) { alertMsg('Datum musí být ve tvaru RRRR-MM-DD.'); return; }
+        showLoading('e-Sbírka', 'znění § ' + prov.paragraph + ' k datu');
+        fetchZneniKDatu(law, prov.paragraph, datum)
+          .then(function (z) { showZneni(z); })
+          .catch(function (err) {
+            closeResults();
+            alertMsg('⚠️ <b>Znění se nepodařilo získat</b><br><br>' + esc((err && err.message) || 'Neznámá chyba.'));
+          });
+      });
+    }
+    var prov = parse(sel);
+    if (prov && prov.number && prov.year && prov.paragraph) { proceed(prov); return; }
+    // Výběr nestačil → necháme uživatele zadat ustanovení ručně a znovu naparsujeme.
+    promptMsg('Označ/zadej ustanovení (např. § 580 z. č. 89/2012 Sb.):', sel || '').then(function (t) {
+      t = (t || '').trim();
+      if (!t) return;
+      proceed(parse(t));
+    });
+  }
+
   window.LexisResearch = {
     PROVIDERS: PROVIDERS,
     PROVIDER_ORDER: PROVIDER_ORDER,
@@ -551,6 +674,8 @@
     uiFindCaseLaw: uiFindCaseLaw,
     uiFindLaw: uiFindLaw,
     uiFindByProvision: uiFindByProvision,
+    uiZneniKDatu: uiZneniKDatu,
+    zneniKDatu: fetchZneniKDatu,
     // pomocné
     mountSettings: mountSettings,
     _syncSettingsUI: syncSettingsUI
@@ -560,4 +685,5 @@
   window.researchFindCaseLaw = uiFindCaseLaw;
   window.researchFindLaw = uiFindLaw;
   window.researchFindByProvision = uiFindByProvision;
+  window.researchZneniKDatu = uiZneniKDatu;
 })();
