@@ -342,4 +342,24 @@ describeOoxml('OOXML round-trip (docx + jszip)', () => {
         expect(docXml).toContain('A1');
         expect(docXml).toContain('B2');
     });
+
+    test('obrázek s popiskem: authoring → deltaToModel → docx (media + kurzíva + keepNext)', async () => {
+        const A = require('../../js/core/lexis-authoring');
+        const { modelToDocxBuffer } = require('../../js/export/model-to-docx');
+        const JSZip = require('jszip');
+        const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+        const delta = A.buildDelta({ numberFigures: true, blocks: [
+            { type: 'image', id: 'obr-1', src: png, caption: 'Situační náčrtek' }
+        ] });
+        const model = deltaToModel(delta, {});
+        expect(model.body[0].keepNext).toBe(true);
+        expect(model.body[1].caption).toBe(true);
+        const buf = await modelToDocxBuffer(model);
+        const zip = await JSZip.loadAsync(buf);
+        const docXml = await zip.file('word/document.xml').async('string');
+        expect(Object.keys(zip.files).some(f => f.startsWith('word/media/'))).toBe(true);
+        expect(docXml).toContain('<w:keepNext');
+        expect(docXml).toContain('Obr. 1: Situační náčrtek');
+        expect(docXml).toMatch(/<w:i\b/);
+    });
 });

@@ -20,9 +20,13 @@
  *     { type:"paragraph", runs:[ {text:"…", bold, italic, underline, link:"https://…"} ], align:"…" },
  *     { type:"list", ordered:true|false, items:["…", …] },
  *     { type:"table", rows:2, cols:3, cells:[["a","b","c"],["d","e","f"]] },
+ *     { type:"image", id:"obr1", src:"data:image/png;base64,…", caption:"Popis", align:"center" },
+ *     { type:"figures", title:"Seznam obrázků" },
  *     { type:"toc" },
  *     { type:"pageBreak" }
- *   ]
+ *   ],
+ *   numberHeadings: false,                 // I, II, II.1…
+ *   numberFigures: false                   // Obr. 1, Obr. 2…
  * }
  */
 (function (root, factory) {
@@ -100,6 +104,33 @@
         return { byBlock: byBlock, byId: byId };
     }
 
+    // Bezpečný zdroj obrázku (offline-first, shodný rozsah jako model-to-docx._imageInfo).
+    function _isSafeImageSrc(src) {
+        return /^data:image\/(png|jpe?g|gif|bmp|webp);base64,/i.test(_str(src).trim());
+    }
+    // Očísluje bezpečné obrázky sekvenčně (1, 2, 3…). Vrací { byBlock, byId, items }.
+    function _numberFigures(blocks) {
+        let count = 0;
+        const byBlock = new Map();
+        const byId = {};
+        const items = [];
+        for (const b of blocks) {
+            if (!b || b.type !== 'image' || !_isSafeImageSrc(b.src)) continue;
+            count++;
+            const num = String(count);
+            const caption = _str(b.caption).trim();
+            byBlock.set(b, num);
+            if (b.id) byId[b.id] = { number: num, text: caption };
+            items.push({ number: num, caption: caption, id: b.id || null });
+        }
+        return { byBlock: byBlock, byId: byId, items: items };
+    }
+    function _formatFigureCaption(num, caption, numberOn) {
+        const cap = _str(caption).trim();
+        if (numberOn) return cap ? `Obr. ${num}: ${cap}` : `Obr. ${num}`;
+        return cap;
+    }
+
     // Zdroj rozpoznávání citací (Node: require; prohlížeč: window.LexisCitations).
     function _citations() {
         if (typeof require === 'function') { try { return require('./lexis-citations'); } catch (e) { /* ignore */ } }
@@ -114,6 +145,7 @@
         for (const b of blocks) {
             if (!b || typeof b !== 'object') continue;
             if (b.text) parts.push(_str(b.text));
+            if (b.caption) parts.push(_str(b.caption));
             if (Array.isArray(b.runs)) for (const r of b.runs) parts.push(_str(r && r.text));
             if (b.footnote) parts.push(_str(b.footnote));
             if (Array.isArray(b.items)) parts.push(b.items.map(_str).join(' '));
@@ -140,6 +172,9 @@
         const blocks = Array.isArray(spec.blocks) ? spec.blocks : [];
         const numbering = _numberHeadings(blocks);
         const numberOn = !!spec.numberHeadings;
+        const figNumbering = _numberFigures(blocks);
+        const figNumberOn = !!spec.numberFigures;
+        const refTargets = Object.assign({}, numbering.byId, figNumbering.byId);
         for (const block of blocks) {
             if (!block || typeof block !== 'object') continue;
             const type = block.type || 'paragraph';
@@ -155,7 +190,7 @@
             } else if (type === 'paragraph') {
                 for (const run of _runsOf(block)) {
                     if (run && run.ref) {
-                        const target = numbering.byId[run.ref];
+                        const target = refTargets[run.ref];
                         const val = target ? (run.as === 'title' ? target.text : target.number) : '?';
                         _pushText(ops, _str(val), _inlineAttrs(run));
                     } else {
@@ -183,6 +218,31 @@
                     Array.from({ length: c }, (_, j) => _str(cells && cells[i] ? cells[i][j] : '')));
                 ops.push({ insert: { table: { rows: grid } } });
                 _pushNewline(ops, {}, _bid);
+
+            } else if (type === 'image') {
+                if (!_isSafeImageSrc(block.src)) continue;
+                const imgAttrs = _blockAttrs({ align: block.align || 'center' });
+                ops.push({ insert: { image: _str(block.src).trim() } });
+                _pushNewline(ops, imgAttrs, _bid);
+                const capText = _formatFigureCaption(figNumbering.byBlock.get(block), block.caption, figNumberOn);
+                if (capText) {
+                    _pushText(ops, capText, { italic: true });
+                    _pushNewline(ops, Object.assign({}, imgAttrs, { caption: true }));
+                }
+
+            } else if (type === 'figures') {
+                const title = (block.title != null && _str(block.title).trim() !== '') ? _str(block.title) : 'Seznam obrázků';
+                _pushText(ops, title);
+                _pushNewline(ops, { header: 2 }, _bid);
+                if (figNumbering.items.length === 0) {
+                    _pushText(ops, 'Žádné obrázky nebyly vloženy.');
+                    _pushNewline(ops, {});
+                } else {
+                    for (const item of figNumbering.items) {
+                        _pushText(ops, _formatFigureCaption(item.number, item.caption, true));
+                        _pushNewline(ops, { list: 'bullet' });
+                    }
+                }
 
             } else if (type === 'toc') {
                 ops.push({ insert: { toc: true } });
@@ -355,11 +415,27 @@
                 return;
             } else {
                 const empty0 = lineRuns.length === 0;
-                // Koncový \n za embedem (tabulka/toc/pageBreak) nese blockId → připni ho embedu.
-                if (empty0 && battrs.blockId && pendingFootnote == null && blocks.length) {
+                // Koncový \n za embedem (tabulka/obrázek/toc/pageBreak) nese blockId (a u image i align) → připni ho embedu.
+                if (empty0 && (battrs.blockId || battrs.align) && pendingFootnote == null && blocks.length) {
                     const lb = blocks[blocks.length - 1];
-                    if (lb && !lb.id && (lb.type === 'table' || lb.type === 'toc' || lb.type === 'pageBreak')) {
+                    if (lb && lb.type === 'image' && lb._closed !== true) {
+                        if (battrs.blockId && !lb.id) lb.id = battrs.blockId;
+                        if (battrs.align && battrs.align !== 'left') lb.align = battrs.align;
+                        lb._closed = true;
+                        lineRuns = [];
+                        return;
+                    }
+                    if (lb && !lb.id && battrs.blockId && (lb.type === 'table' || lb.type === 'toc' || lb.type === 'pageBreak')) {
                         lb.id = battrs.blockId; lineRuns = []; return;
+                    }
+                }
+                // Popisek hned za obrázkem → připni do image.caption (round-trip).
+                if (battrs.caption && pendingFootnote == null && blocks.length) {
+                    const lb = blocks[blocks.length - 1];
+                    if (lb && lb.type === 'image' && lb.caption == null) {
+                        lb.caption = _joinText(lineRuns);
+                        lineRuns = [];
+                        return;
                     }
                 }
                 flushList();
@@ -376,6 +452,7 @@
             const attrs = op.attributes || {};
             if (ins && typeof ins === 'object') {
                 if (ins.table) { flushList(); blocks.push({ type: 'table', cells: ins.table.rows }); }
+                else if (ins.image) { flushList(); blocks.push({ type: 'image', src: ins.image }); }
                 else if (ins.toc) { flushList(); blocks.push({ type: 'toc' }); }
                 else if (ins['page-break']) { flushList(); blocks.push({ type: 'pageBreak' }); }
                 else if (ins.footnote) { pendingFootnote = ins.footnote.text; }
@@ -392,6 +469,7 @@
             }
         }
         flushList();
+        for (const b of blocks) { if (b && b._closed !== undefined) delete b._closed; }
         return { blocks };
     }
 
@@ -485,13 +563,14 @@
     function _blockText(b) {
         const parts = [];
         if (b.text) parts.push(_str(b.text));
+        if (b.caption) parts.push(_str(b.caption));
         if (Array.isArray(b.runs)) for (const r of b.runs) parts.push(_str(r && r.text));
         if (b.footnote) parts.push(_str(b.footnote));
         if (Array.isArray(b.items)) parts.push(b.items.map(_str).join(' '));
         if (Array.isArray(b.cells)) for (const row of b.cells) if (Array.isArray(row)) parts.push(row.map(_str).join(' '));
         return parts.join(' ');
     }
-    const KNOWN_TYPES = { heading: 1, paragraph: 1, list: 1, table: 1, toc: 1, footnote: 1, pageBreak: 1, authorities: 1 };
+    const KNOWN_TYPES = { heading: 1, paragraph: 1, list: 1, table: 1, image: 1, figures: 1, toc: 1, footnote: 1, pageBreak: 1, authorities: 1 };
     function validate(spec) {
         const errors = [];
         const add = (severity, code, message, i, blockId) => errors.push({ severity, code, message, index: i, blockId: blockId || null });
@@ -519,6 +598,11 @@
                     const w = b.cells[0].length;
                     if (b.cells.some(r => !Array.isArray(r) || r.length !== w)) add('error', 'table-shape', 'Řádky tabulky mají různý počet sloupců.', i, bid);
                 }
+            }
+            if (type === 'image') {
+                if (!_str(b.src).trim()) add('error', 'image-src', 'Obrázek nemá zdroj (src).', i, bid);
+                else if (!_isSafeImageSrc(b.src)) add('error', 'image-scheme', 'Nepovolený zdroj obrázku (jen data:image/png|jpeg|gif|bmp|webp;base64,...).', i, bid);
+                if (spec.numberFigures && !_str(b.caption).trim()) add('warning', 'empty-caption', 'Obrázek nemá popisek (caption).', i, bid);
             }
             // Bezpečnost odkazů
             if (Array.isArray(b.runs)) b.runs.forEach(r => {

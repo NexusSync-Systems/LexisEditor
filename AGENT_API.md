@@ -53,6 +53,11 @@ a `window.LexisCitations.{extractCitations, buildAuthorities}`.
 
 { "type": "table", "cells": [["A","B"], ["C","D"]] }          // nebo "rows"/"cols" bez obsahu
 
+{ "type": "image", "id": "obr-1", "src": "data:image/png;base64,…",  // pouze data:image/png|jpeg|gif|bmp|webp;base64,…
+  "caption": "Situační plán", "align": "center" }             // id = cíl křížového odkazu {ref}; align default center
+
+{ "type": "figures", "title": "Seznam obrázků" }              // AUTO seznam obrázků (Obr. 1, Obr. 2…)
+
 { "type": "authorities", "title": "Seznam citované judikatury" }  // AUTO seznam citované judikatury
                                                               // (projde dokument, rozpozná NS/ÚS/NSS/obecné, odduplikuje, setřídí)
 
@@ -125,6 +130,11 @@ hlubší arabsky `II.1`). Nadpis označ `"id"`, v textu odkaž během `{ "ref": 
 `{ "ref": "skutek" }` → číslo cíle („I"); `{ "ref": "skutek", "as": "title" }` → text nadpisu;
 neznámý odkaz → „?". Čísla se zapisují do textu při sestavení; na už očíslovaném dokumentu
 `numberHeadings` znovu nezapínej.
+
+Obdobně zapni `"numberFigures": true` → obrázky dostanou číslovaný kurzívový popisek
+(`Obr. 1: …`, `Obr. 2: …`) a při exportu do `.docx` se obrázek spojí s popiskem přes `w:keepNext`.
+Stejné `{ "ref": "obr-id" }` vrátí číslo obrázku („1"), `{ "ref": "obr-id", "as": "title" }` text popisku;
+blok `{ "type": "figures" }` vygeneruje seznam obrázků.
 
 ## Editace tabulek (`window.LexisAuthoring.tableOps`)
 

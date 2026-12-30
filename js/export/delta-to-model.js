@@ -101,6 +101,13 @@ function deltaToParagraphs(delta, startFootnoteId) {
             indent: (_num(attr.indent) || 0) + (attr.blockquote ? 1 : 0),
             runs: runs
         };
+        if (attr.caption) {
+            para.caption = true;
+            const prev = paragraphs[paragraphs.length - 1];
+            if (prev && Array.isArray(prev.runs) && prev.runs.some(r => r.image)) {
+                prev.keepNext = true; // obrázek zůstane ve Wordu na stejné stránce jako popisek
+            }
+        }
         paragraphs.push(para);
         runs = [];
     };
