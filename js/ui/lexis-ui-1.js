@@ -44,11 +44,18 @@ Object.assign(LexisUI.prototype, {
         }
     },
 
-    lockApp() {
-        const lockScreen = document.getElementById('lock-screen');
-        if (lockScreen && this.lockTimeout > 0) {
-            lockScreen.style.display = 'flex';
+    lockApp({ manual = false } = {}) {
+        if (!manual && !(this.lockTimeout > 0)) return;
+        const manager = window.lockScreen;
+        if (!manager || typeof manager.lockNow !== 'function') return;
+        // Při automatickém zamčení (idle timer) nezamykej ani nezobrazuj toast,
+        // pokud uživatel zámek nemá zapnutý / nastavené heslo (jinak by uvízl).
+        if (!manual) {
+            if (!manager._config?.enabled || !manager._config?.hasPassword) return;
+            const el = document.getElementById('lock-screen');
+            if (el && el.style.display === 'flex' && manager._unlocked === false) return;
         }
+        manager.lockNow();
     },
 
     async updateLockTimeout(val) {
@@ -149,7 +156,7 @@ Object.assign(LexisUI.prototype, {
                         profile: prof || {}, level,
                         onProfile:  () => { if (window.showProfileModal) window.showProfileModal(); },
                         onSettings: () => { if (this.openStartSettings) this.openStartSettings(); },
-                        onLock:     () => { if (this.lockApp) this.lockApp(); },
+                        onLock:     () => { if (this.lockApp) this.lockApp({ manual: true }); },
                     });
                     return;
                 }

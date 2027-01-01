@@ -11,6 +11,7 @@ class LexisLock {
         this._touchIdAvailable = false;
         this._config = null; // { enabled, method, touchIdEnabled, hasPassword }
         this._unlocked = false;
+        this._hideTimer = null;
         this._isMac = navigator.userAgent.indexOf('Mac') >= 0;
         this._biometricName = this._isMac ? 'Touch ID' : 'Windows Hello';
 
@@ -40,6 +41,12 @@ class LexisLock {
     showLockScreen() {
         const el = document.getElementById('lock-screen');
         if (!el) return;
+        if (this._hideTimer) {
+            clearTimeout(this._hideTimer);
+            this._hideTimer = null;
+        }
+        el.style.opacity = '';
+        el.style.transition = '';
         el.style.display = 'flex';
         this._unlocked = false;
 
@@ -68,10 +75,13 @@ class LexisLock {
     hideLockScreen() {
         const el = document.getElementById('lock-screen');
         if (el) {
+            if (this._hideTimer) clearTimeout(this._hideTimer);
             el.style.animation = 'none';
             el.style.opacity = '0';
             el.style.transition = 'opacity 0.4s ease';
-            setTimeout(() => {
+            this._hideTimer = setTimeout(() => {
+                this._hideTimer = null;
+                if (!this._unlocked) return;
                 el.style.display = 'none';
                 el.style.opacity = '';
                 el.style.transition = '';
