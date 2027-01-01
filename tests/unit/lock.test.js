@@ -54,3 +54,41 @@ describe('lexis-lock', () => {
         expect(verifyPassword(tampered, 'heslo')).toBe(false);
     });
 });
+
+describe('lock-screen DOM a flow (regrese duplicitního ID)', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const root = path.resolve(__dirname, '..', '..');
+
+    test('index.html nemá duplicitní id="lock-screen" a odděluje #startup-lock-screen', () => {
+        const html = fs.readFileSync(path.join(root, 'index.html'), 'utf-8');
+        const lockScreenMatches = html.match(/id="lock-screen"/g) || [];
+        const startupMatches = html.match(/id="startup-lock-screen"/g) || [];
+        expect(lockScreenMatches).toHaveLength(1);
+        expect(startupMatches).toHaveLength(1);
+
+        // Ověř, že hlavní #lock-screen obsahuje heslo i Touch ID prvky.
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const mainLock = doc.getElementById('lock-screen');
+        expect(mainLock).not.toBeNull();
+        expect(mainLock.querySelector('#lock-password-input')).not.toBeNull();
+        expect(mainLock.querySelector('#lock-unlock-btn')).not.toBeNull();
+        expect(mainLock.querySelector('#lock-touchid-section')).not.toBeNull();
+
+        const startupLock = doc.getElementById('startup-lock-screen');
+        expect(startupLock).not.toBeNull();
+        expect(startupLock.querySelector('#unlock-btn')).not.toBeNull();
+    });
+
+    test('renderer-bootstrap.js kontroluje result.success při startup biometrickém odemčení', () => {
+        const src = fs.readFileSync(path.join(root, 'js/renderer-bootstrap.js'), 'utf-8');
+        expect(src).toMatch(/getElementById\('startup-lock-screen'\)/);
+        expect(src).toMatch(/result\s*&&\s*result\.success\s*&&\s*el/);
+    });
+
+    test('lexis-find-replace.js v isAppLocked() hlídá lock-screen i startup-lock-screen', () => {
+        const src = fs.readFileSync(path.join(root, 'js/ui/lexis-find-replace.js'), 'utf-8');
+        expect(src).toContain("'lock-screen'");
+        expect(src).toContain("'startup-lock-screen'");
+    });
+});

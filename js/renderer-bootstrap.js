@@ -161,8 +161,8 @@
             // obrazovka zobrazená (odemčení řeší heslo/PIN hlavního zámku).
             if (window.electronAPI && window.electronAPI.authenticateBiometric) {
                 try {
-                    const ok = await window.electronAPI.authenticateBiometric('Odemknout LexisEditor');
-                    if (ok && el) el.style.display = 'none';
+                    const result = await window.electronAPI.authenticateBiometric('Odemknout LexisEditor');
+                    if (result && result.success && el) el.style.display = 'none';
                 } catch (e) { /* neúspěch → zůstane zamčeno */ }
             }
         };

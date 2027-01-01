@@ -188,8 +188,10 @@ Seřazeno podle priority. Backendové položky (LexisLocal) jsou v CLAUDE.md tam
   jsou zamčené", podtitul o lokálních datech, invertované tlačítko, zelená tečka + Mac tip
   bez emoji. Světlá i tmavá (ikona přes `--btn-primary-bg/text`). Hook `requestStartupUnlock()`
   zachován; na security flow nesaháno.
-- [ ] **NÁLEZ — duplicitní `id="lock-screen"`** v index.html (řádek ~47 startup zámek +
-  ~1587 runtime „glass" zámek s heslem/Touch ID). `getElementById` vrací první → druhý (fialový
-  s heslem) se přes `lockScreen.showLockScreen()` nemusí zobrazit správně. **K rozhodnutí:**
-  sjednotit na jeden zámek nebo přejmenovat ID (vyžaduje pochopení obou flow + živý test).
-  Fialový blok B jsem zatím nechal (security-kritický, nesahat naslepo).
+- [x] **HOTOVO — duplicitní `id="lock-screen"` vyřešeno.** V `index.html` jsou ID oddělena:
+  startup zámek má `id="startup-lock-screen"` a hlavní zámek s heslem/Touch ID má `id="lock-screen"`.
+  Současně opraveny navazující chyby obou flow: `requestStartupUnlock()` v `js/renderer-bootstrap.js`
+  nově kontroluje `result && result.success` (dříve truthy objekt `{ success: false }` zámek odemkl),
+  `lockApp()` v `js/ui/lexis-ui-1.js` deleguje na `window.lockScreen.showLockScreen()` (se smazáním
+  starého hesla a chyby) a `isAppLocked()` v `js/ui/lexis-find-replace.js` hlídá oba zámky.
+  Doplněny regresní testy v `tests/unit/lock.test.js`.
