@@ -47,9 +47,13 @@ hotové a otestované (`tests/unit/word-parity.test.js`).
   Buňky jsou `contenteditable`, ale plné napojení na Quill model (výběry, undo,
   přidat/ubrat řádek/sloupec) chce runtime doladění, případně tabulkový modul.
 - [ ] **Endnoty** (poznámky na konci) — dnes jen poznámky pod čarou.
-- [~] **Pole nad rámec TOC:** **seznam citované judikatury HOTOVO** (blok `authorities`
-  + `lexis-citations.js`); **křížové odkazy + číslování nadpisů HOTOVO** (`numberHeadings`,
-  nadpis `id`, běh `{ref}`, římské I/II + hlubší II.1). Zbývá už jen číslování/popisky obrázků.
+- [x] **HOTOVO — Pole nad rámec TOC:** **seznam citované judikatury** (blok `authorities`
+  + `lexis-citations.js`); **křížové odkazy + číslování nadpisů** (`numberHeadings`,
+  nadpis `id`, běh `{ref}`, římské I/II + hlubší II.1); **číslování/popisky obrázků +
+  seznam obrázků** (blok `image` s `src`/`caption`/`align`/`id`, `numberFigures` →
+  kurzívové `Obr. 1: …`, křížové odkazy `{ref}` i na obrázky, blok `figures`,
+  validace bezpečných `data:image/*;base64,…` URL, round-trip `deltaToSpec` a export
+  do `.docx` s `w:keepNext` mezi obrázkem a popiskem).
 - [x] **HOTOVO — READ API `getDocumentSpec` (round-trip) + programová editace tabulek.**
   `deltaToSpec` (Quill Delta → spec, inverze k `buildDelta`), runtime `readSpec`/`window.getDocumentSpec`
   (agent přečte hotový dokument a edituje). `tableOps` (setCell/addRow/removeRow/addColumn/

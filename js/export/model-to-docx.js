@@ -201,6 +201,7 @@ function buildParagraph(para) {
     const opts = { children: buildRunsWithComments(para.runs) };
     if (HEADINGS[para.type]) opts.heading = HEADINGS[para.type];
     if (para.align && ALIGN[para.align]) opts.alignment = ALIGN[para.align];
+    if (para.keepNext) opts.keepNext = true;
     if (para.list === 'bullet') opts.bullet = { level: Math.min(para.indent || 0, 8) };
     else if (para.list === 'ordered') opts.numbering = { reference: OL_REF, level: Math.min(para.indent || 0, 8) };
     else if (para.indent) opts.indent = { left: para.indent * 720 }; // 0,5" na úroveň

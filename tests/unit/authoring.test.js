@@ -445,3 +445,103 @@ describe('outline + getBlockById (inkrementální čtení)', () => {
         expect(A.getBlockById(doc, out[1].id).text).toBe('I.1 Detail');
     });
 });
+
+describe('obrázky, číslování/popisky obrázků, křížové odkazy a seznam obrázků', () => {
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+    test('image bez numberFigures: embed + volitelný kurzívový popisek bez čísla', () => {
+        const ops = A.buildDelta({ blocks: [
+            { type: 'image', src: PNG, caption: 'Situační plán' },
+            { type: 'image', src: PNG }
+        ] }).ops;
+        const imgs = ops.filter(o => o.insert && o.insert.image === PNG);
+        expect(imgs.length).toBe(2);
+        const cap = ops.find(o => o.insert === 'Situační plán');
+        expect(cap).toBeDefined();
+        expect(cap.attributes).toEqual({ italic: true });
+        expect(ops.some(o => typeof o.insert === 'string' && o.insert.includes('Obr.'))).toBe(false);
+        const capNls = ops.filter(o => o.insert === '\n' && o.attributes && o.attributes.caption);
+        expect(capNls.length).toBe(1);
+    });
+
+    test('numberFigures: sekvenční číslování Obr. 1 / Obr. 2 / Obr. 3', () => {
+        const ops = A.buildDelta({ numberFigures: true, blocks: [
+            { type: 'image', src: PNG, caption: 'Nákres nehody' },
+            { type: 'paragraph', text: 'Mezitext.' },
+            { type: 'image', src: PNG, caption: 'Fotodokumentace' },
+            { type: 'image', src: PNG }
+        ] }).ops;
+        expect(findText(ops, 'Obr. 1: Nákres nehody')).toBeDefined();
+        expect(findText(ops, 'Obr. 2: Fotodokumentace')).toBeDefined();
+        expect(findText(ops, 'Obr. 3')).toBeDefined();
+    });
+
+    test('křížové odkazy {ref} fungují i na obrázky a nekolidují s nadpisy', () => {
+        const ops = A.buildDelta({ numberHeadings: true, numberFigures: true, blocks: [
+            { type: 'heading', level: 1, id: 'h-skutek', text: 'Skutkový stav' },
+            { type: 'image', id: 'obr-mapa', src: PNG, caption: 'Mapa pozemku' },
+            { type: 'paragraph', runs: [
+                { text: 'Viz oddíl ' }, { ref: 'h-skutek' },
+                { text: ' a Obr. ' }, { ref: 'obr-mapa' },
+                { text: ' (' }, { ref: 'obr-mapa', as: 'title' }, { text: ').' }
+            ] }
+        ] }).ops;
+        expect(findText(ops, 'I')).toBeDefined();
+        expect(findText(ops, '1')).toBeDefined();
+        expect(findText(ops, 'Mapa pozemku')).toBeDefined();
+    });
+
+    test('figures: automatický seznam obrázků i prázdný stav', () => {
+        const ops = A.buildDelta({ blocks: [
+            { type: 'image', src: PNG, caption: 'První příloha' },
+            { type: 'image', src: PNG },
+            { type: 'figures', title: 'Přehled obrázků' }
+        ] }).ops;
+        expect(findText(ops, 'Přehled obrázků')).toBeDefined();
+        expect(findText(ops, 'Obr. 1: První příloha')).toBeDefined();
+        expect(findText(ops, 'Obr. 2')).toBeDefined();
+        expect(nlWith(ops, 'list').length).toBe(2);
+
+        const emptyOps = A.buildDelta({ blocks: [{ type: 'figures' }] }).ops;
+        expect(findText(emptyOps, 'Seznam obrázků')).toBeDefined();
+        expect(findText(emptyOps, 'Žádné obrázky nebyly vloženy.')).toBeDefined();
+    });
+
+    test('round-trip: buildDelta → deltaToSpec zachová image (src, id, align, caption)', () => {
+        const original = { numberFigures: true, blocks: [
+            { type: 'image', id: 'obr-1', src: PNG, align: 'center', caption: 'Schéma' },
+            { type: 'image', id: 'obr-2', src: PNG, align: 'right' }
+        ] };
+        const round = A.deltaToSpec(A.buildDelta(original).ops);
+        expect(round.blocks.length).toBe(2);
+        expect(round.blocks[0]).toEqual({ type: 'image', id: 'obr-1', src: PNG, align: 'center', caption: 'Obr. 1: Schéma' });
+        expect(round.blocks[1]).toEqual({ type: 'image', id: 'obr-2', src: PNG, align: 'right', caption: 'Obr. 2' });
+    });
+
+    test('bezpečnost: nepovolený zdroj obrázku se nevloží a validate vrátí chyby', () => {
+        const badUrls = ['javascript:alert(1)', 'https://evil.example/a.png', 'data:image/svg+xml;base64,PHN2Zz4='];
+        for (const src of badUrls) {
+            const ops = A.buildDelta({ blocks: [{ type: 'image', src, caption: 'Špatný' }] }).ops;
+            expect(ops.some(o => o.insert && o.insert.image)).toBe(false);
+            const v = A.validate({ blocks: [{ type: 'image', src }] });
+            expect(v.valid).toBe(false);
+            expect(v.errors.some(e => e.code === 'image-scheme')).toBe(true);
+        }
+        const missing = A.validate({ blocks: [{ type: 'image', src: '' }] });
+        expect(missing.valid).toBe(false);
+        expect(missing.errors.some(e => e.code === 'image-src')).toBe(true);
+
+        const warn = A.validate({ numberFigures: true, blocks: [{ type: 'image', src: PNG }] });
+        expect(warn.valid).toBe(true);
+        expect(warn.errors.some(e => e.severity === 'warning' && e.code === 'empty-caption')).toBe(true);
+    });
+
+    test('authorities sesbírá i citaci judikatury uvedenou v caption obrázku', () => {
+        const ops = A.buildDelta({ blocks: [
+            { type: 'image', src: PNG, caption: 'Viz NS 21 Cdo 1234/2019.' },
+            { type: 'authorities' }
+        ] }).ops;
+        expect(findText(ops, '21 Cdo 1234/2019')).toBeDefined();
+    });
+});
+
