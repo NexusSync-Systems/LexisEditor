@@ -222,10 +222,13 @@
         current = -1;
     }
 
-    // Zjistí, zda je aplikace zamčená (zámek #lock-screen překrývá dokument).
+    // Zjistí, zda je aplikace zamčená (hlavní #lock-screen nebo #startup-lock-screen překrývá dokument).
     function isAppLocked() {
-        const ls = document.getElementById('lock-screen');
-        return !!(ls && ls.style.display && ls.style.display !== 'none');
+        const ids = ['lock-screen', 'startup-lock-screen'];
+        return ids.some((id) => {
+            const el = document.getElementById(id);
+            return !!(el && el.style.display && el.style.display !== 'none');
+        });
     }
 
     // Ctrl/Cmd+F otevře panel a potlačí nativní hledání prohlížeče.

@@ -45,8 +45,17 @@ Object.assign(LexisUI.prototype, {
     },
 
     lockApp() {
+        if (this.lockTimeout <= 0) return;
+        if (window.lockScreen && typeof window.lockScreen.showLockScreen === 'function') {
+            const inp = document.getElementById('lock-password-input');
+            if (inp) inp.value = '';
+            const err = document.getElementById('lock-error-msg');
+            if (err) err.style.display = 'none';
+            window.lockScreen.showLockScreen();
+            return;
+        }
         const lockScreen = document.getElementById('lock-screen');
-        if (lockScreen && this.lockTimeout > 0) {
+        if (lockScreen) {
             lockScreen.style.display = 'flex';
         }
     },
